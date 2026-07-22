@@ -1,5 +1,7 @@
 # CodexBar 🎚️ — May your tokens never run out.
 
+> **Fork preview:** this fork adds readable local Codex task usage groups. See [preview status](PREVIEW_STATUS.md) before relying on a compiled app release.
+
 > Every AI coding limit, in your menu bar.
 
 [![Latest release](https://img.shields.io/github/v/release/steipete/CodexBar?style=flat-square&color=0a0a0c)](https://github.com/steipete/CodexBar/releases/latest)
