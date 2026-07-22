@@ -291,6 +291,7 @@ struct CostHistoryChartMenuView: View {
             }
 
             if !self.sessions.isEmpty {
+                self.taskGroupsBlock
                 self.sessionsBlock
             }
         }
@@ -339,6 +340,9 @@ struct CostHistoryChartMenuView: View {
     private static let sessionRowHeight: CGFloat = 44
     private static let sessionRowSpacing: CGFloat = 5
     private static let maxVisibleSessionRows = 5
+    private static let taskGroupRowHeight: CGFloat = 44
+    private static let taskGroupRowSpacing: CGFloat = 5
+    private static let maxVisibleTaskGroupRows = 5
     static let verticalPadding: CGFloat = 10
 
     private var sessionsBlock: some View {
@@ -379,7 +383,7 @@ struct CostHistoryChartMenuView: View {
     private func sessionRow(_ session: CostUsageSessionBreakdown) -> some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("Session \(Self.shortSessionID(session.sessionID))")
+                Text(session.displayName)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -401,6 +405,69 @@ struct CostHistoryChartMenuView: View {
                 .lineLimit(1)
         }
         .frame(height: Self.sessionRowHeight, alignment: .topLeading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var taskGroupsBlock: some View {
+        let groups = CodexTaskUsageGroup.grouped(from: self.sessions)
+        let visibleCount = min(groups.count, Self.maxVisibleTaskGroupRows)
+        return VStack(alignment: .leading, spacing: Self.taskGroupRowSpacing) {
+            HStack {
+                Text("Task usage (local estimate)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Text("\(groups.count)")
+                    .font(.caption2)
+                    .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+            }
+            .frame(height: Self.detailPrimaryLineHeight, alignment: .leading)
+
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: Self.taskGroupRowSpacing) {
+                    ForEach(groups) { group in
+                        self.taskGroupRow(group)
+                    }
+                }
+            }
+            .scrollIndicators(groups.count > visibleCount ? .visible : .hidden)
+            .frame(
+                height: CGFloat(visibleCount) * Self.taskGroupRowHeight
+                    + CGFloat(max(visibleCount - 1, 0)) * Self.taskGroupRowSpacing,
+                alignment: .topLeading)
+        }
+        .frame(
+            height: Self.detailPrimaryLineHeight + Self.taskGroupRowSpacing
+                + CGFloat(visibleCount) * Self.taskGroupRowHeight
+                + CGFloat(max(visibleCount - 1, 0)) * Self.taskGroupRowSpacing,
+            alignment: .topLeading)
+    }
+
+    private func taskGroupRow(_ group: CodexTaskUsageGroup) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(group.displayName)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(group.childTaskCount == 0 ? "Main task" : "Main task + \(group.childTaskCount) child task\(group.childTaskCount == 1 ? "" : "s")")
+                    .font(.caption2)
+                    .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+                    .lineLimit(1)
+                Text(group.lastActivity, format: .dateTime.month(.abbreviated).day().hour().minute())
+                    .font(.caption2)
+                    .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Text(group.totalTokens.map(UsageFormatter.tokenCountString) ?? "—")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(height: Self.taskGroupRowHeight, alignment: .topLeading)
         .accessibilityElement(children: .combine)
     }
 

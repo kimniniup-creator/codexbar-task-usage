@@ -26,6 +26,10 @@ public struct CostUsageWindowSummary: Sendable, Equatable {
 /// This is intentionally distinct from account-level billing or quota data.
 public struct CostUsageSessionBreakdown: Sendable, Equatable, Identifiable {
     public let sessionID: String
+    /// A user-supplied Codex thread name read from local metadata. Never session content.
+    public let title: String?
+    /// Parent task relationship recorded by Codex when a task is forked or spawned.
+    public let parentSessionID: String?
     public let lastActivity: Date
     public let inputTokens: Int?
     public let cachedInputTokens: Int?
@@ -41,6 +45,8 @@ public struct CostUsageSessionBreakdown: Sendable, Equatable, Identifiable {
 
     public init(
         sessionID: String,
+        title: String? = nil,
+        parentSessionID: String? = nil,
         lastActivity: Date,
         inputTokens: Int?,
         cachedInputTokens: Int?,
@@ -51,6 +57,8 @@ public struct CostUsageSessionBreakdown: Sendable, Equatable, Identifiable {
         modelBreakdowns: [CostUsageDailyReport.ModelBreakdown])
     {
         self.sessionID = sessionID
+        self.title = title
+        self.parentSessionID = parentSessionID
         self.lastActivity = lastActivity
         self.inputTokens = inputTokens
         self.cachedInputTokens = cachedInputTokens
@@ -59,6 +67,69 @@ public struct CostUsageSessionBreakdown: Sendable, Equatable, Identifiable {
         self.requestCount = requestCount
         self.costUSD = costUSD
         self.modelBreakdowns = modelBreakdowns
+    }
+
+    public var displayName: String {
+        let trimmed = self.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "Untitled task" : trimmed
+    }
+}
+
+/// A local roll-up of a Codex parent task and any visible child tasks.
+/// Token values are estimates reconstructed from local usage logs, not account quota.
+public struct CodexTaskUsageGroup: Sendable, Equatable, Identifiable {
+    public let rootSessionID: String
+    public let displayName: String
+    public let sessions: [CostUsageSessionBreakdown]
+    public let totalTokens: Int?
+    public let totalCostUSD: Double?
+    public let lastActivity: Date
+    public let childTaskCount: Int
+
+    public var id: String { self.rootSessionID }
+
+    public static func grouped(from sessions: [CostUsageSessionBreakdown]) -> [Self] {
+        let byID = Dictionary(uniqueKeysWithValues: sessions.map { ($0.sessionID, $0) })
+        var buckets: [String: [CostUsageSessionBreakdown]] = [:]
+
+        for session in sessions {
+            var rootID = session.sessionID
+            var cursor = session
+            var seen: Set<String> = [session.sessionID]
+            while let parentID = cursor.parentSessionID, !parentID.isEmpty, !seen.contains(parentID) {
+                seen.insert(parentID)
+                rootID = parentID
+                guard let parent = byID[parentID] else { break }
+                cursor = parent
+            }
+            buckets[rootID, default: []].append(session)
+        }
+
+        return buckets.map { rootID, members in
+            let ordered = members.sorted { lhs, rhs in
+                if lhs.lastActivity != rhs.lastActivity { return lhs.lastActivity > rhs.lastActivity }
+                return lhs.sessionID > rhs.sessionID
+            }
+            let root = byID[rootID]
+            let namedMember = root ?? ordered.first { !$0.displayName.hasPrefix("Untitled") }
+            let tokenValues = ordered.compactMap(\.totalTokens)
+            let costValues = ordered.compactMap(\.costUSD)
+            return Self(
+                rootSessionID: rootID,
+                displayName: namedMember?.displayName ?? "Untitled task",
+                sessions: ordered,
+                totalTokens: tokenValues.isEmpty ? nil : tokenValues.reduce(0, +),
+                totalCostUSD: costValues.isEmpty ? nil : costValues.reduce(0, +),
+                lastActivity: ordered.map(\.lastActivity).max() ?? .distantPast,
+                childTaskCount: max(0, ordered.count - (root == nil ? 0 : 1)))
+        }
+        .sorted { lhs, rhs in
+            let lhsTokens = lhs.totalTokens ?? -1
+            let rhsTokens = rhs.totalTokens ?? -1
+            if lhsTokens != rhsTokens { return lhsTokens > rhsTokens }
+            if lhs.lastActivity != rhs.lastActivity { return lhs.lastActivity > rhs.lastActivity }
+            return lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
+        }
     }
 }
 

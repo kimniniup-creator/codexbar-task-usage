@@ -46,6 +46,14 @@ extension CostUsageScanner {
             latestFileBySessionID[sessionID] = (filePath, usage)
         }
 
+        let sessionIDs = Set(latestFileBySessionID.keys)
+        let codexHomeDirectory = sessionRoots?
+            .first(where: { $0.lastPathComponent == "sessions" })?
+            .deletingLastPathComponent()
+        let threadMetadata = codexHomeDirectory.map {
+            CodexThreadMetadataReader(codexHomeDirectory: $0).metadata(for: sessionIDs)
+        } ?? [:]
+
         return latestFileBySessionID.compactMap { sessionID, file in
             var fileCache = CostUsageCache()
             fileCache.files[file.path] = file.usage
@@ -61,6 +69,8 @@ extension CostUsageScanner {
             let requestCounts = report.data.compactMap(\.requestCount)
             return CostUsageSessionBreakdown(
                 sessionID: sessionID,
+                title: threadMetadata[sessionID]?.title,
+                parentSessionID: file.usage.forkedFromId,
                 lastActivity: Date(timeIntervalSince1970: TimeInterval(file.usage.mtimeUnixMs) / 1000),
                 inputTokens: summary?.totalInputTokens,
                 cachedInputTokens: summary?.cacheReadTokens,
